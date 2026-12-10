@@ -2,38 +2,31 @@ import argparse
 import json
 from pathlib import Path
 
-import pandas as pd
 from dotenv import load_dotenv
-
-# Run `source init.sh` to use local prometheus_eval
 from prometheus_eval import PrometheusEval
-from prometheus_eval.litellm import AsyncLiteLLM, LiteLLM
-from prometheus_eval.mock import AsyncMockLLM, MockLLM
 from prometheus_eval.prompts import ABSOLUTE_PROMPT, SCORE_RUBRIC_TEMPLATE
-from prometheus_eval.vllm import VLLM
-from transformers import AutoTokenizer
 
-ABSOLLUTE_REFINE_PROMPT = """###Task Description:
+ABSOLUTE_REFINE_PROMPT = """###Task Description:
 An instruction (might include an Input inside it), a response to evaluate, a reference answer that gets a score of 5, and a score rubric representing a evaluation criteria are given.
 1. Write a detailed feedback that assess the quality of the response strictly based on the given score rubric, not evaluating in general.
 2. After writing a feedback, write a score that is an integer between 1 and 5. You should refer to the score rubric.
 3. The output format should look as follows: "(write a feedback for criteria) [RESULT] (an integer number between 1 and 5)"
 4. Please do not generate any other opening, closing, and explanations.
-5. Don't get confused. You are conducting an absolute grading of another model's grading! For convenience, I will seperate the input and output of the other model's relative grading with "@@@"s.
+5. You are grading another model's evaluation. The instruction for that evaluation is delimited by "@@@".
 
 @@@
 ###The instruction to evaluate:
-{orig_instruction}
+{instruction}
 @@@
 
 ###Response to evaluate:
-{orig_response}
+{response}
 
 ###Reference Answer (Score 5):
-{orig_reference_answer}
+{reference_answer}
 
 ###Score Rubrics:
-{score_rubric}
+{rubric}
 
 ###Feedback: """
 
@@ -118,27 +111,35 @@ def main(args):
     ), "Data mismatch"
 
     if is_prometheus:
+        from prometheus_eval.vllm import VLLM
+
         model = VLLM(eval_model_name, gpu_memory_utilization=0.9, max_model_len=8192)
-        judge = PrometheusEval(model=model, absolute_grade_template=ABSOLUTE_PROMPT)
+        grading_params = {}
     else:
-        model = MockLLM(mode="absolute")
-        # model = AsyncLiteLLM(eval_model_name, batch_size=100, requests_per_minute=100)
-        judge = PrometheusEval(model=model, absolute_grade_template=ABSOLUTE_PROMPT)
+        from prometheus_eval.litellm import LiteLLM
+
+        model = LiteLLM(eval_model_name)
+        # Some API judges reject the sampling options used by local models.
+        grading_params = {"max_tokens": 1024}
+
+    judge = PrometheusEval(model=model, absolute_grade_template=ABSOLUTE_PROMPT)
 
     feedbacks, scores = judge.absolute_grade(
         instructions=instructions,
         responses=responses,
         rubric=rubric,
         reference_answers=reference_answers,
+        params=grading_params,
     )
 
-    if not is_prometheus:
-        judge.absolute_grade_prompt = ABSOLLUTE_REFINE_PROMPT
+    if records_2:
+        judge.absolute_grade_template = ABSOLUTE_REFINE_PROMPT
         feedbacks_2, scores_2 = judge.absolute_grade(
             instructions=instructions_2,
             responses=responses_2,
             rubric=rubric_2,
             reference_answers=reference_answers_2,
+            params=grading_params,
         )
 
         # Extend the feedbacks and scores
@@ -169,7 +170,7 @@ if __name__ == "__main__":
         "--model_name",
         type=str,
         default="prometheus-eval/prometheus-7b-v2.0",
-        help="Model name to use as evaluation model",
+        help="Local Prometheus model or LiteLLM API model name",
     )
     parser.add_argument(
         "--input_file_path",

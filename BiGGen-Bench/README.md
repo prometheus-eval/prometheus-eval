@@ -126,7 +126,11 @@ python run_chat_inference.py --model_name "your-model-name" --output_file_path "
 
 - For evaluation with `prometheus-eval/prometheus-8x7b-v2.0` and `prometheus-eval/prometheus-bgb-8x7b-v2.0`, you will have to change `tensor_parallel_size` of `VLLM` to avoid CUDA OOM errors.
 
+- For API-only evaluation, install `prometheus-eval` and `python-dotenv`, set the provider's API credentials in your environment or `.env`, and pass a LiteLLM model name as `--model_name`.
 
+    ```bash
+    python run_response_eval.py --model_name "your-litellm-model-name" --input_file_path "./outputs/api_response.json" --output_file_path "./feedback/evaluated.json"
+    ```
 
 ### **Generating Reports**:
 - To create a performance report from the evaluated feedback:
