@@ -18,6 +18,12 @@ def sample_responses():
     )
 
 
+def api_response(content):
+    return ModelResponse(
+        choices=[{"message": {"role": "assistant", "content": content}}]
+    )
+
+
 def run_eval(monkeypatch, tmp_path, responses):
     input_path = tmp_path / "responses.json"
     output_path = tmp_path / "evaluated.json"
@@ -64,16 +70,7 @@ def test_api_judge_grades_regular_and_refinement_records(
                 assert record["reference_answer"] in prompt
                 assert record["score_rubric"]["criteria"] in prompt
                 assert ("@@@" in prompt) == (key == refine_id)
-                return ModelResponse(
-                    choices=[
-                        {
-                            "message": {
-                                "role": "assistant",
-                                "content": f"Test feedback [RESULT] {scores[key]}",
-                            }
-                        }
-                    ]
-                )
+                return api_response(f"Test feedback [RESULT] {scores[key]}")
         pytest.fail("Judge received an unexpected instruction")
 
     monkeypatch.setattr(api_adapter, "completion", fake_completion)
@@ -106,3 +103,45 @@ def test_api_judge_error_leaves_output_unwritten(
         run_eval(monkeypatch, tmp_path, {key: sample_responses[key]})
 
     assert not (tmp_path / "evaluated.json").exists()
+
+
+def test_api_judge_accepts_valid_score_on_retry(
+    monkeypatch, tmp_path, sample_responses
+):
+    key = "planning_travel_plan_0"
+    replies = iter(["No score", "Recovered [RESULT] 3"])
+    monkeypatch.setattr(
+        api_adapter, "completion", lambda **kw: api_response(next(replies))
+    )
+
+    result = run_eval(monkeypatch, tmp_path, {key: sample_responses[key]})
+
+    assert result[key]["score"] == 3
+    assert not list(tmp_path.glob("*.partial*.json"))
+
+
+def test_api_judge_keeps_incomplete_grades_separate(
+    monkeypatch, tmp_path, sample_responses
+):
+    regular_id = "planning_travel_plan_0"
+    refine_id = "refinement_llm_judge_absolute_0"
+    responses = {key: sample_responses[key] for key in (regular_id, refine_id)}
+    output_path = tmp_path / "evaluated.json"
+    output_path.write_text("previous run", encoding="utf-8")
+
+    def fake_completion(*, messages, **kwargs):
+        if responses[refine_id]["input"] in messages[-1]["content"]:
+            return api_response("Invalid [RESULT] 6")
+        return api_response("Valid [RESULT] 2")
+
+    monkeypatch.setattr(api_adapter, "completion", fake_completion)
+
+    with pytest.raises(SystemExit, match=refine_id) as error:
+        run_eval(monkeypatch, tmp_path, responses)
+
+    assert output_path.read_text(encoding="utf-8") == "previous run"
+    (partial_path,) = tmp_path.glob("evaluated.partial*.json")
+    assert str(partial_path) in str(error.value)
+    partial = json.loads(partial_path.read_text(encoding="utf-8"))
+    assert partial[regular_id]["score"] == 2
+    assert partial[refine_id]["score"] is None

@@ -1,6 +1,7 @@
 import argparse
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from dotenv import load_dotenv
 from prometheus_eval import PrometheusEval
@@ -148,20 +149,39 @@ def main(args):
         scores.extend(scores_2)
 
     result = {}
-
-    for record, output in zip(records, zip(feedbacks, scores)):
+    missing_scores = []
+    for record, feedback, score in zip(records, feedbacks, scores):
         instance_id = record["id"]
+        if not is_prometheus and score is None:
+            missing_scores.append(instance_id)
 
         result[instance_id] = record.copy()
-        result[instance_id]["feedback"] = output[0]
-        result[instance_id]["score"] = output[1]
+        result[instance_id]["feedback"] = feedback
+        result[instance_id]["score"] = score
         result[instance_id]["eval_model_name"] = eval_model_name
 
     output_file_path = Path(output_file_path)
     output_file_path.parent.mkdir(parents=True, exist_ok=True)
 
+    if missing_scores:
+        # Keep paid grades without replacing a complete run with partial results.
+        with NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=output_file_path.parent,
+            prefix=f"{output_file_path.stem}.partial-",
+            suffix=".json",
+            delete=False,
+        ) as file:
+            json.dump(result, file, indent=4)
+        raise SystemExit(
+            f"{eval_model_name} returned no valid score after retries for "
+            f"{len(missing_scores)} record(s) (first: {missing_scores[0]}). "
+            f"Partial results saved to {file.name}"
+        )
+
     with output_file_path.open("w", encoding="utf-8") as file:
-        file.write(json.dumps(result, indent=4))
+        json.dump(result, file, indent=4)
 
 
 if __name__ == "__main__":
