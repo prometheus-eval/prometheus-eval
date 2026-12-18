@@ -235,6 +235,11 @@ class PrometheusEval:
         :return: A tuple containing lists of feedbacks and scores.
         """
 
+        if len(responses_A) != len(responses_B):
+            raise ValueError(
+                "Length of responses_A must match the length of responses_B"
+            )
+
         instructions, _, rubric, reference_answers = self._check_inputs(
             instructions, list(zip(responses_A, responses_B)), rubric, reference_answers
         )

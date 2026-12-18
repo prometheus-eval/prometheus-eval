@@ -120,3 +120,23 @@ def test_relative_grade_with_missing_keys(relative_judge):
             rubric=rubric,
             params={},
         )
+
+
+@pytest.mark.parametrize(
+    ("responses_A", "responses_B"),
+    [
+        (["First answer", "Extra answer"], ["Second answer"]),
+        (["First answer"], ["Second answer", "Extra answer"]),
+    ],
+)
+def test_relative_grade_rejects_surplus_responses(
+    relative_judge, responses_A, responses_B
+):
+    with pytest.raises(ValueError, match="responses_A must match"):
+        relative_judge.relative_grade(
+            instructions=["Evaluate these responses."],
+            responses_A=responses_A,
+            responses_B=responses_B,
+            rubric="Answer relevance.",
+            reference_answers=["A reference answer."],
+        )
