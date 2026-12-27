@@ -120,3 +120,28 @@ def test_relative_grade_with_missing_keys(relative_judge):
             rubric=rubric,
             params={},
         )
+
+
+def test_relative_grade_retries_only_missing_verdict(relative_judge, monkeypatch):
+    calls = []
+    first = "[Response A]\nToo short.\n[RESULT] B"
+    retry = "More precise. [RESULT] A"
+
+    def completions(prompts, **kwargs):
+        calls.append(prompts)
+        if len(calls) == 1:
+            return [first, "[Response B]\nMissing a required detail."]
+        return [retry]
+
+    monkeypatch.setattr(relative_judge.model, "completions", completions)
+    feedbacks, scores = relative_judge.relative_grade(
+        instructions=["First question", "Second question"],
+        responses_A=["A1", "A2"],
+        responses_B=["B1", "B2"],
+        reference_answers=["R1", "R2"],
+        rubric="Check completeness.",
+    )
+
+    assert scores == ["B", "A"]
+    assert feedbacks == [first, retry]
+    assert calls[1:] == [[calls[0][1]]]
