@@ -80,3 +80,19 @@ def test_empty_input():
 def test_none_input():
     assert parse_output(None, "absolute") == (None, None)
     assert parse_output(None, "relative") == (None, None)
+
+
+@pytest.mark.parametrize(
+    "output,expected",
+    [
+        ("[Response A]\nMissing the date.\n[Response B]\nComplete.\n[RESULT] B", "B"),
+        ("Result: B\r\nCorrection after checking the reference:\r\nResult: A\r\n", "A"),
+        ("[RESULT] A\nOn closer inspection:\n[Result: b]  \n", "B"),
+        ("[Response A]\nNeither response answers the question.", None),
+        ("[Response B]\nThe comparison is inconclusive.\n[RESULT] Tie", None),
+    ],
+)
+def test_relative_grade_uses_terminal_verdict(output, expected):
+    feedback, score = parse_output(output, "relative")
+    assert score == expected
+    assert feedback == (output if expected is not None else None)

@@ -44,9 +44,9 @@ def _parse_output_relative(output):
         (?:\])?                             # Allow closing bracket, whitespace, or end of string
         (?:\s*$)                            # Match from the end of string 
     """
-    match = re.search(
-        explicit_pattern, output, re.IGNORECASE | re.VERBOSE | re.MULTILINE
-    )
+    # Only a verdict at the end of the completion counts. Earlier lines may
+    # contain [Response A] or [Response B] headings in the feedback.
+    match = re.search(explicit_pattern, output, re.IGNORECASE | re.VERBOSE)
 
     if match:
         result = match.group(1).upper()
