@@ -6,6 +6,15 @@ from tqdm.asyncio import tqdm_asyncio
 from tqdm.auto import tqdm
 
 
+def _completion_params(kwargs):
+    # Exclude vLLM and progress-bar options before calling LiteLLM.
+    return {
+        k: v
+        for k, v in kwargs.items()
+        if k not in ["best_of", "repetition_penalty", "use_tqdm"]
+    }
+
+
 class LiteLLM:
     def __init__(self, name, api_base: str = None):
         """Initialize the LiteLLM with basic configurations."""
@@ -30,12 +39,7 @@ class LiteLLM:
 
         result_responses = []
 
-        # LiteLLM throws an error if these params are provided
-        kwargs = {
-            k: v
-            for k, v in kwargs.items()
-            if k not in ["best_of", "repetition_penalty", "use_tqdm"]
-        }
+        kwargs = _completion_params(kwargs)
 
         for message in tqdm(messages):
             response = completion(
@@ -76,7 +80,7 @@ class AsyncLiteLLM:
                     model=self.name,
                     api_base=self.api_base,
                     messages=message,
-                    request_timeout=60,
+                    **kwargs,
                 )
                 return completion.choices[
                     0
@@ -98,6 +102,10 @@ class AsyncLiteLLM:
         ), "Message format error."
 
         result_responses = []
+
+        kwargs = _completion_params(kwargs)
+        if "timeout" not in kwargs and "request_timeout" not in kwargs:
+            kwargs["request_timeout"] = 60
 
         # Process the messages in batches with progress visualization
         for start_idx in tqdm(
